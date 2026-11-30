@@ -274,6 +274,8 @@ html.kb .save-row { padding-bottom: 10px; }
 .field textarea.mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .85rem; line-height: 1.45; resize: vertical; }
 .imp-preview .item { padding: 9px 14px; }
 .imp-preview .item.hint { justify-content: center; }
+.imp-preview .ru s { color: var(--muted); text-decoration-thickness: 1px; }
+.btn.warn { background: var(--bad); color: #fff; }
 .counts { font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* Tabs */
@@ -796,8 +798,8 @@ html.kb .save-row { padding-bottom: 10px; }
     hideToast();
     const t = document.createElement('div'); t.className = 'toast'; t.id = 'toast'; t.setAttribute('role', 'status');
     const s = document.createElement('span'); s.textContent = msg; t.append(s);
-    if (withUndo) { const b = document.createElement('button'); b.textContent = 'Отменить'; b.onclick = undo; t.append(b); }
-    document.body.append(t); toastT = setTimeout(hideToast, withUndo ? 2600 : 2200);
+    if (withUndo) { const b = document.createElement('button'); b.textContent = 'Отменить'; b.onclick = typeof withUndo === 'function' ? () => { hideToast(); withUndo(); } : undo; t.append(b); }
+    document.body.append(t); toastT = setTimeout(hideToast, typeof withUndo === 'function' ? 6000 : withUndo ? 2600 : 2200);
   }
   function hideToast() { clearTimeout(toastT); const t = $('#toast'); if (t) t.remove(); }
 
@@ -1043,8 +1045,8 @@ html.kb .save-row { padding-bottom: 10px; }
       let fi = r[fiI] || '', ru = r[ruI] || '';
       if (CYR.test(fi) && ru && !CYR.test(ru)) [fi, ru] = [ru, fi];   // columns the other way round
       const t = (tyI >= 0 && r[tyI] || '').toLowerCase();
-      const type = /phrase|sentence|фраз|предлож|lause/.test(t) ? 'phrase' : /word|слово|sana/.test(t) ? 'word' : (/\s/.test(fi) ? 'phrase' : 'word');
-      return { fi, ru, type };
+      const tp = /phrase|sentence|фраз|предлож|lause/.test(t) ? 'phrase' : /word|слово|sana/.test(t) ? 'word' : null;
+      return { fi, ru, type: tp || (/\s/.test(fi) ? 'phrase' : 'word'), typeSet: !!tp };
     }).filter(x => x.fi);
   }
   function toCSV() {
@@ -1068,35 +1070,63 @@ html.kb .save-row { padding-bottom: 10px; }
       <p class="hint" style="text-align:left;margin:0;line-height:1.5">Одна строка — одна карточка: финское слово, затем перевод. Подойдёт CSV из Excel или Google Таблиц (через запятую, точку с запятой или табуляцию) или строки вида <b>kiitos — спасибо</b>. Пустой перевод подтянется автоматически.</p>
       <div class="row-btns"><button class="btn ghost-btn" type="button" id="imp-file-btn">Выбрать файл .csv</button><input type="file" id="imp-file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></div>
       <div class="field"><label for="imp-text">Или вставь текст</label><textarea id="imp-text" class="mono" rows="6" placeholder="kiitos;спасибо&#10;talo;дом&#10;Mitä kuuluu?;Как дела?"></textarea></div>
+      <div class="field"><label>Если слово уже есть</label>
+        <div class="seg" id="imp-mode" role="group" aria-label="Совпадающие слова"><button type="button" data-m="skip" aria-pressed="true">Пропустить</button><button type="button" data-m="update" aria-pressed="false">Обновить перевод</button></div></div>
       <div class="status" id="imp-status"></div>
       <div class="list imp-preview" id="imp-preview"></div>
       <div class="row-btns"><button class="btn" type="button" id="imp-go" disabled>Добавить</button><button class="btn ghost-btn" type="button" id="imp-cancel">Отмена</button></div>
     </div>`);
     const ta = sh.querySelector('#imp-text'), st = sh.querySelector('#imp-status'), pv = sh.querySelector('#imp-preview'), go = sh.querySelector('#imp-go');
-    let plan = null, running = false;
+    let plan = null, upd = [], running = false, mode = 'skip', armed = false;
+    const normK = t => normW(t);
+    const row = (fi, ru, mark) => {
+      const it = document.createElement('div'); it.className = 'item';
+      const t = document.createElement('div'); t.className = 'txt';
+      const a = document.createElement('span'); a.className = 'fi'; a.textContent = fi;
+      const b = document.createElement('span'); b.className = 'ru';
+      if (mark) { const o = document.createElement('s'); o.textContent = mark; b.append(o, ' → ' + ru); } else b.textContent = ru;
+      t.append(a, b); it.append(t); return it;
+    };
     const analyse = () => {
+      armed = false;
       const rows = parseImport(ta.value);
-      const have = new Set(S.cards.map(c => c.fi.toLowerCase())), seen = new Set();
-      const fresh = []; let dup = 0;
-      rows.forEach(r => { const k = r.fi.toLowerCase(); if (have.has(k) || seen.has(k)) dup++; else { seen.add(k); fresh.push(r); } });
+      const byKey = new Map(S.cards.map(c => [normK(c.fi), c])), seen = new Set();
+      const fresh = []; upd = []; let same = 0, dupIn = 0;
+      rows.forEach(r => {
+        const k = normK(r.fi); if (!k) return;
+        if (seen.has(k)) { dupIn++; return; } seen.add(k);
+        const c = byKey.get(k);
+        if (!c) { fresh.push(r); return; }
+        const ru = r.ru && r.ru !== c.ru ? r.ru : c.ru, type = r.typeSet ? r.type : c.type, fi = r.fi;
+        if (ru !== c.ru || type !== c.type || fi !== c.fi) upd.push({ c, fi, ru, type }); else same++;
+      });
       const noTr = fresh.filter(r => !r.ru).length;
       plan = fresh;
+      const doUpd = mode === 'update' ? upd.length : 0;
       st.className = 'status';
       st.textContent = !ta.value.trim() ? '' : !rows.length ? 'Не нашёл ни одной строки со словом.' :
-        `Новых: ${fresh.length}` + (dup ? ` · уже есть: ${dup}` : '') + (noTr ? ` · без перевода: ${noTr} (переведу)` : '');
+        [`Новых: ${fresh.length}`,
+         upd.length ? (mode === 'update' ? `обновлю: ${upd.length}` : `уже есть, но отличаются: ${upd.length}`) : '',
+         same ? `уже есть без изменений: ${same}` : '',
+         dupIn ? `повторы в файле: ${dupIn}` : '',
+         noTr ? `без перевода: ${noTr} (переведу)` : ''].filter(Boolean).join(' · ');
       pv.innerHTML = '';
-      fresh.slice(0, 6).forEach(r => {
-        const it = document.createElement('div'); it.className = 'item';
-        const t = document.createElement('div'); t.className = 'txt';
-        const a = document.createElement('span'); a.className = 'fi'; a.textContent = r.fi;
-        const b = document.createElement('span'); b.className = 'ru'; b.textContent = r.ru || 'перевод подтянется';
-        t.append(a, b); it.append(t); pv.append(it);
-      });
-      if (fresh.length > 6) { const m = document.createElement('div'); m.className = 'item hint'; m.textContent = 'и ещё ' + (fresh.length - 6); pv.append(m); }
-      pv.hidden = !fresh.length;
-      go.disabled = !fresh.length;
-      go.textContent = fresh.length ? `Добавить ${fresh.length} ${plural(fresh.length, ['карточку', 'карточки', 'карточек'])}` : 'Добавить';
+      const show = (mode === 'update' ? upd.map(u => row(u.fi, u.ru + (u.type !== u.c.type ? ' · ' + (u.type === 'phrase' ? 'фраза' : 'слово') : ''), u.ru !== u.c.ru ? u.c.ru : null)) : [])
+        .concat(fresh.map(r => row(r.fi, r.ru || 'перевод подтянется')));
+      show.slice(0, 8).forEach(x => pv.append(x));
+      if (show.length > 8) { const m = document.createElement('div'); m.className = 'item hint'; m.textContent = 'и ещё ' + (show.length - 8); pv.append(m); }
+      pv.hidden = !show.length;
+      go.disabled = !(fresh.length || doUpd);
+      go.classList.remove('warn');
+      const parts = [];
+      if (doUpd) parts.push(`обновить ${doUpd}`);
+      if (fresh.length) parts.push(`добавить ${fresh.length}`);
+      go.textContent = parts.length ? parts.join(' и ').replace(/^./, m => m.toUpperCase()) : 'Добавить';
     };
+    sh.querySelectorAll('#imp-mode button').forEach(b => b.onclick = () => {
+      if (running || mode === b.dataset.m) return; H.tick(); mode = b.dataset.m;
+      sh.querySelectorAll('#imp-mode button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); analyse();
+    });
     ta.addEventListener('input', analyse); analyse();
     sh.querySelector('#imp-file-btn').onclick = () => sh.querySelector('#imp-file').click();
     sh.querySelector('#imp-file').onchange = async e => {
@@ -1107,8 +1137,16 @@ html.kb .save-row { padding-bottom: 10px; }
     };
     sh.querySelector('#imp-cancel').onclick = () => { running = false; close(); };
     go.onclick = async () => {
-      if (!plan || !plan.length || running) return;
+      const doUpd = mode === 'update' ? upd : [];
+      if (!plan || (!plan.length && !doUpd.length) || running) return;
+      if (doUpd.length && !armed) {   // confirm overwriting existing cards
+        armed = true; H.warn(); go.classList.add('warn');
+        go.textContent = `Перезаписать ${doUpd.length} ${plural(doUpd.length, ['карточку', 'карточки', 'карточек'])}? Нажми ещё раз`;
+        return;
+      }
       running = true; go.disabled = true; ta.disabled = true;
+      const before = doUpd.map(u => Object.assign({}, u.c));
+      doUpd.forEach(u => putCard(Object.assign({}, u.c, { fi: u.fi, ru: u.ru, type: u.type }), true));   // progress stays
       let added = 0, failed = 0;
       for (let i = 0; i < plan.length; i++) {
         if (!document.body.contains(sh)) break;          // sheet closed mid-way
@@ -1121,7 +1159,9 @@ html.kb .save-row { padding-bottom: 10px; }
       }
       persist(); running = false; close(); refreshAll(false);
       H.saved();
-      toast(`Добавлено ${added} ${plural(added, ['карточка', 'карточки', 'карточек'])}` + (failed ? `, ${failed} без перевода пропущено` : ''));
+      const msg = [added ? `Добавлено ${added}` : '', before.length ? `обновлено ${before.length}` : ''].filter(Boolean).join(', ').replace(/^./, m => m.toUpperCase()) || 'Ничего не добавлено';
+      toast(msg + (failed ? `, ${failed} без перевода пропущено` : ''),
+        before.length ? () => { before.forEach(c => { if (S.cards.some(x => x.id === c.id)) putCard(c, true); }); persist(); refreshAll(false); toast('Обновление отменено'); } : false);
     };
   });
 

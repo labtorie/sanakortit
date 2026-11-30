@@ -160,6 +160,14 @@ main { flex: 1; min-height: 0; position: relative; }
 .face .body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 14px; min-height: 0; }
 .word { font-family: var(--f-display); font-weight: 700; line-height: 1.12; letter-spacing: -.01em; overflow-wrap: anywhere; text-wrap: balance; }
 .sub { font-size: .95rem; opacity: .7; overflow-wrap: anywhere; }
+.base-line { font-size: .9rem; opacity: .85; overflow-wrap: anywhere; text-align: center; }
+.base-line span { display: block; font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; opacity: .6; margin-bottom: 2px; }
+.base-line b { font-weight: 600; }
+.item .fi .base { font-weight: 400; color: var(--muted); font-size: .82rem; margin-left: 6px; }
+.field label .lbl-note { text-transform: none; letter-spacing: 0; font-size: .75rem; opacity: .8; }
+.forms { display: flex; flex-wrap: wrap; gap: 6px; }
+.forms button { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 11px; font-size: .85rem; }
+.forms button small { color: var(--muted); margin-left: 4px; }
 .hint { font-size: .78rem; color: var(--muted); text-align: center; }
 .dots { display: flex; gap: 5px; justify-content: center; }
 .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
@@ -368,6 +376,11 @@ html.kb .save-row { padding-bottom: 10px; }
           <div class="clr-wrap"><textarea id="add-dst" rows="1" placeholder="подтянется сам, можно править" enterkeyhint="done"></textarea><button type="button" class="clr" aria-label="Очистить" tabindex="-1" hidden><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg></button></div>
           <div class="status" id="tr-status"></div>
         </div>
+        <div class="field" id="base-field">
+          <label for="add-base"><span>Начальная форма</span><span class="lbl-note">если слово в другой форме</span></label>
+          <div class="clr-wrap"><input id="add-base" type="text" placeholder="например, для puhun — puhua" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><button type="button" class="clr" aria-label="Очистить" tabindex="-1" hidden><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg></button></div>
+          <div class="status" id="base-status"></div>
+        </div>
         <div class="row-btns save-row"><button class="btn" id="save-btn" type="submit" disabled>Сохранить карточку</button></div>
       </form>
     </section>
@@ -430,7 +443,7 @@ html.kb .save-row { padding-bottom: 10px; }
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
   };
   const S = {
-    cards: ls.get(LS_CARDS, []).map(c => Object.assign({ qbox: 0, qseen: 0, qright: 0, qwrong: 0 }, c)),
+    cards: ls.get(LS_CARDS, []).map(c => Object.assign({ qbox: 0, qseen: 0, qright: 0, qwrong: 0, base: '' }, c)),
     prefs: Object.assign({ dir: 'fi', filter: 'all', sort: 'added' }, ls.get(LS_PREFS, {})),
     currentId: null, flipped: false, undo: null, recent: []
   };
@@ -512,8 +525,8 @@ html.kb .save-row { padding-bottom: 10px; }
   let sync = { state: cloud ? 'connecting' : 'off', err: '' };
   const isDirty = () => { try { return localStorage.getItem(LS_DIRTY) === '1' || (localStorage.getItem(LS_SYNCED) !== '1' && S.cards.length > 0); } catch { return true; } };
   const setDirty = v => { try { if (v) localStorage.setItem(LS_DIRTY, '1'); else { localStorage.removeItem(LS_DIRTY); localStorage.setItem(LS_SYNCED, '1'); } } catch {} };
-  const pack = c => [c.id, c.fi, c.ru, c.type === 'phrase' ? 1 : 0, c.box, c.seen, c.right, c.wrong, c.last, c.created, c.qbox || 0, c.qseen || 0, c.qright || 0, c.qwrong || 0];
-  const unpack = a => ({ id: String(a[0]), fi: String(a[1]), ru: String(a[2]), type: a[3] ? 'phrase' : 'word', box: a[4] | 0, seen: a[5] | 0, right: a[6] | 0, wrong: a[7] | 0, last: a[8] || 0, created: a[9] || 0, qbox: a[10] | 0, qseen: a[11] | 0, qright: a[12] | 0, qwrong: a[13] | 0 });
+  const pack = c => [c.id, c.fi, c.ru, c.type === 'phrase' ? 1 : 0, c.box, c.seen, c.right, c.wrong, c.last, c.created, c.qbox || 0, c.qseen || 0, c.qright || 0, c.qwrong || 0, c.base || ''];
+  const unpack = a => ({ id: String(a[0]), fi: String(a[1]), ru: String(a[2]), type: a[3] ? 'phrase' : 'word', box: a[4] | 0, seen: a[5] | 0, right: a[6] | 0, wrong: a[7] | 0, last: a[8] || 0, created: a[9] || 0, qbox: a[10] | 0, qseen: a[11] | 0, qright: a[12] | 0, qwrong: a[13] | 0, base: a[14] ? String(a[14]) : '' });
   function toChunks() {
     const out = []; let cur = [], len = 2;
     for (const c of S.cards) {
@@ -611,6 +624,10 @@ html.kb .save-row { padding-bottom: 10px; }
   // flush pending changes when the app goes to background / is being closed
   document.addEventListener('visibilitychange', () => { if (document.hidden && cloudReady && saveT) cloudSave(); });
 
+  // base form links: puhun.base = 'puhua' → linked to the card 'puhua' if it exists
+  const normF = t => (t || '').toLowerCase().normalize('NFC').replace(/[.!?…,;:"«»„“”()]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const baseCard = c => c.base ? S.cards.find(x => x.id !== c.id && normF(x.fi) === normF(c.base)) || null : null;
+  const formsOf = c => S.cards.filter(x => x.id !== c.id && x.base && normF(x.base) === normF(c.fi));
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   function saveLocal() { ls.set(LS_CARDS, S.cards); if (sync.state === 'ok') renderSync(); }
   function persist() { rev++; saveLocal(); if (cloud) setDirty(true); scheduleCloudSave(); }
@@ -623,7 +640,7 @@ html.kb .save-row { padding-bottom: 10px; }
     S.cards = S.cards.filter(c => c.id !== id); persist();
   }
   function newCard(fi, ru, type) {
-    return { id: uid(), fi, ru, type, box: 0, seen: 0, right: 0, wrong: 0, last: 0, created: Date.now(), qbox: 0, qseen: 0, qright: 0, qwrong: 0 };
+    return { id: uid(), fi, ru, type, box: 0, seen: 0, right: 0, wrong: 0, last: 0, created: Date.now(), qbox: 0, qseen: 0, qright: 0, qwrong: 0, base: '' };
   }
 
   // ---------- today counter ----------
@@ -694,6 +711,11 @@ html.kb .save-row { padding-bottom: 10px; }
     if (sub) { const s = document.createElement('div'); s.className = 'sub'; s.textContent = sub; body.append(s); }
     const w = document.createElement('div'); w.className = 'word'; w.textContent = main; w.style.fontSize = sizeFor(main) + 'rem'; body.append(w);
     if (fiText) { const b = speakBtn(fiText); if (b) body.append(b); }
+    if (cls === 'back' && c.base) {   // grammar hint: which base form this word comes from
+      const bc = baseCard(c), bl = document.createElement('div'); bl.className = 'base-line';
+      const k = document.createElement('span'); k.textContent = 'начальная форма'; const v = document.createElement('b'); v.textContent = c.base;
+      bl.append(k, v); if (bc) bl.append(' — ' + bc.ru); body.append(bl);
+    }
     const foot = document.createElement('div'); foot.style.cssText = 'display:flex;flex-direction:column;gap:8px;align-items:center';
     foot.append(dotsEl(c.box));
     if (cls === 'front') { const h = document.createElement('div'); h.className = 'hint'; h.textContent = c.seen ? 'Нажми, чтобы перевернуть' : 'Новая карточка · нажми, чтобы перевернуть'; foot.append(h); }
@@ -811,7 +833,16 @@ html.kb .save-row { padding-bottom: 10px; }
   // ---------- add form ----------
   const src = $('#add-src'), dst = $('#add-dst'), status = $('#tr-status'), saveBtn = $('#save-btn');
   let addType = 'word', typeTouched = false, writeFi = true, dstEdited = false, trTimer = null, trSeq = 0;
-  function setType(t) { addType = t; document.querySelectorAll('#type-seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t))); }
+  const baseIn = $('#add-base');
+  function setType(t) { addType = t; document.querySelectorAll('#type-seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t))); $('#base-field').hidden = t === 'phrase'; }
+  function updateBase() {
+    const v = baseIn.value.trim(), st = $('#base-status');
+    if (!v) { st.textContent = ''; return; }
+    const bc = S.cards.find(x => normF(x.fi) === normF(v));
+    st.textContent = bc ? 'Связано с карточкой: ' + bc.fi + ' — ' + bc.ru : 'Такой карточки пока нет. Связь появится, когда добавишь «' + v + '».';
+  }
+  baseIn.addEventListener('input', () => { updateBase(); syncClr(); });
+  baseIn.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (!saveBtn.disabled) $('#add-form').requestSubmit(); } });
   const normW = t => t.toLowerCase().normalize('NFC').replace(/[.!?…,;:"«»„“”()]+/g, ' ').replace(/\s+/g, ' ').trim();
   let dupCard = null;
   function findDup() {
@@ -871,7 +902,7 @@ html.kb .save-row { padding-bottom: 10px; }
     if (dstEdited && !force) return;
     const seq = ++trSeq;
     const own = !force && findDup();
-    if (own) { dst.value = writeFi ? own.ru : own.fi; dstEdited = false; autoGrow(dst); updateSave(); status.className = 'status'; status.textContent = 'Перевод из твоей карточки · можно поправить'; return; }
+    if (own) { if (!baseIn.value.trim() && own.base) { baseIn.value = own.base; updateBase(); } dst.value = writeFi ? own.ru : own.fi; dstEdited = false; autoGrow(dst); updateSave(); status.className = 'status'; status.textContent = 'Перевод из твоей карточки · можно поправить'; return; }
     status.className = 'status'; status.textContent = 'Перевожу…';
     try {
       const r = await translate(text, writeFi ? 'fi' : 'ru', writeFi ? 'ru' : 'fi');
@@ -905,10 +936,10 @@ html.kb .save-row { padding-bottom: 10px; }
     e.preventDefault();
     const s = src.value.trim(), d = dst.value.trim(); if (!s || !d) return;
     const fi = writeFi ? s : d, ru = writeFi ? d : s;
-    const dup = findDup();
-    if (dup) putCard(Object.assign({}, dup, { fi, ru, type: addType }));
-    else putCard(newCard(fi, ru, addType));
-    src.value = ''; dst.value = ''; dstEdited = false; typeTouched = false; setType('word'); status.textContent = '';
+    const dup = findDup(), base = addType === 'phrase' ? '' : baseIn.value.trim();
+    if (dup) putCard(Object.assign({}, dup, { fi, ru, type: addType, base }));
+    else putCard(Object.assign(newCard(fi, ru, addType), { base }));
+    src.value = ''; dst.value = ''; baseIn.value = ''; updateBase(); dstEdited = false; typeTouched = false; setType('word'); status.textContent = '';
     autoGrow(src); autoGrow(dst); updateSave();
     refreshAll(false); H.saved(); toast((dup ? 'Обновлено: ' : 'Добавлено: ') + fi); src.focus();
   });
@@ -975,6 +1006,7 @@ html.kb .save-row { padding-bottom: 10px; }
     const b = document.createElement('button'); b.className = 'item';
     const t = document.createElement('div'); t.className = 'txt';
     const fi = document.createElement('span'); fi.className = 'fi'; fi.textContent = c.fi;
+    if (c.base) { const b0 = document.createElement('span'); b0.className = 'base'; b0.textContent = '← ' + c.base; fi.append(b0); }
     const ru = document.createElement('span'); ru.className = 'ru'; ru.textContent = c.ru;
     t.append(fi, ru); b.append(t);
     if (isLearned(c)) { const s = document.createElement('span'); s.className = 'badge'; s.textContent = 'выучено'; b.append(s); }
@@ -993,7 +1025,7 @@ html.kb .save-row { padding-bottom: 10px; }
       b.setAttribute('aria-label', b.textContent.trim() + ', ' + hint[k][dirs[k]] + (on ? '. Нажми ещё раз, чтобы развернуть' : ''));
     });
     const box = $('#list'); box.innerHTML = '';
-    let items = S.cards.filter(c => !q || c.fi.toLowerCase().includes(q) || c.ru.toLowerCase().includes(q));  // array order = order added/imported
+    let items = S.cards.filter(c => !q || c.fi.toLowerCase().includes(q) || c.ru.toLowerCase().includes(q) || (c.base || '').toLowerCase().includes(q));  // array order = order added/imported
     const words = S.cards.filter(c => c.type !== 'phrase').length;
     $('#list-counts').textContent = S.cards.length ? `${words} ${plural(words, ['слово','слова','слов'])} · ${S.cards.length - words} ${plural(S.cards.length - words, ['фраза','фразы','фраз'])}` : '';
     if (!items.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = S.cards.length ? 'Ничего не найдено' : 'Список пуст. Добавь первое слово на вкладке «Добавить».'; box.append(p); return; }
@@ -1049,24 +1081,25 @@ html.kb .save-row { padding-bottom: 10px; }
     if (delims[0][1] > 0) rows = parseDelimited(text, delims[0][0]);
     else rows = text.split(/\r?\n/).map(l => { const m = l.match(/^(.*?)\s+[—–-]\s+(.*)$/) || l.match(/^(.*?)\s*=\s*(.*)$/); return m ? [m[1], m[2]] : [l]; });
     rows = rows.map(r => r.map(x => (x || '').trim())).filter(r => r.some(Boolean));
-    let fiI = 0, ruI = 1, tyI = 2;
+    let fiI = 0, ruI = 1, tyI = 2, baI = 3;
     if (rows.length) {
       const h = rows[0].map(x => x.toLowerCase());
       const find = re => h.findIndex(x => re.test(x));
       const hf = find(/^(fi|fin|finnish|suomi|suomeksi|sana|финский|по-фински|слово|word|term)$/), hr = find(/^(ru|rus|russian|venäjä|перевод|русский|по-русски|translation|meaning)$/);
-      if (hf >= 0 && hr >= 0 && hf !== hr) { rows.shift(); fiI = hf; ruI = hr; tyI = find(/^(type|тип|tyyppi)$/); }   // header row needs both column names
+      if (hf >= 0 && hr >= 0 && hf !== hr) { rows.shift(); fiI = hf; ruI = hr; tyI = find(/^(type|тип|tyyppi)$/); baI = find(/^(base_?form|base|lemma|perusmuoto|начальная форма|инфинитив)$/); }   // header row needs both column names
     }
     return rows.map(r => {
       let fi = r[fiI] || '', ru = r[ruI] || '';
       if (CYR.test(fi) && ru && !CYR.test(ru)) [fi, ru] = [ru, fi];   // columns the other way round
       const t = (tyI >= 0 && r[tyI] || '').toLowerCase();
       const tp = /phrase|sentence|фраз|предлож|lause/.test(t) ? 'phrase' : /word|слово|sana/.test(t) ? 'word' : null;
-      return { fi, ru, type: tp || (/\s/.test(fi) ? 'phrase' : 'word'), typeSet: !!tp };
+      const base = baI >= 0 && r[baI] && !CYR.test(r[baI]) ? r[baI] : '';
+      return { fi, ru, type: tp || (/\s/.test(fi) ? 'phrase' : 'word'), typeSet: !!tp, base };
     }).filter(x => x.fi);
   }
   function toCSV() {
     const esc = s => /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-    return 'finnish,translation,type\n' + S.cards.map(c => [c.fi, c.ru, c.type].map(esc).join(',')).join('\n') + '\n';
+    return 'finnish,translation,type,base_form\n' + S.cards.map(c => [c.fi, c.ru, c.type, c.base || ''].map(esc).join(',')).join('\n') + '\n';
   }
 
   function openSheet(label, html) {
@@ -1082,7 +1115,7 @@ html.kb .save-row { padding-bottom: 10px; }
   $('#import-btn').addEventListener('click', () => {
     const { sh, close } = openSheet('Импорт CSV', `<div class="form">
       <h2>Импорт слов</h2>
-      <p class="hint" style="text-align:left;margin:0;line-height:1.5">Одна строка — одна карточка: финское слово, затем перевод. Подойдёт CSV из Excel или Google Таблиц (через запятую, точку с запятой или табуляцию) или строки вида <b>kiitos — спасибо</b>. Пустой перевод подтянется автоматически.</p>
+      <p class="hint" style="text-align:left;margin:0;line-height:1.5">Одна строка — одна карточка: финское слово, затем перевод. Подойдёт CSV из Excel или Google Таблиц (через запятую, точку с запятой или табуляцию) или строки вида <b>kiitos — спасибо</b>. Пустой перевод подтянется автоматически. Четвёртая колонка (<b>base_form</b>) — начальная форма слова, необязательно.</p>
       <div class="row-btns"><button class="btn ghost-btn" type="button" id="imp-file-btn">Выбрать файл .csv</button><input type="file" id="imp-file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></div>
       <div class="field"><label for="imp-text">Или вставь текст</label><textarea id="imp-text" class="mono" rows="6" placeholder="kiitos;спасибо&#10;talo;дом&#10;Mitä kuuluu?;Как дела?"></textarea></div>
       <div class="field"><label>Если слово уже есть</label>
@@ -1112,8 +1145,8 @@ html.kb .save-row { padding-bottom: 10px; }
         if (seen.has(k)) { dupIn++; return; } seen.add(k);
         const c = byKey.get(k);
         if (!c) { fresh.push(r); return; }
-        const ru = r.ru && r.ru !== c.ru ? r.ru : c.ru, type = r.typeSet ? r.type : c.type, fi = r.fi;
-        if (ru !== c.ru || type !== c.type || fi !== c.fi) upd.push({ c, fi, ru, type }); else same++;
+        const ru = r.ru && r.ru !== c.ru ? r.ru : c.ru, type = r.typeSet ? r.type : c.type, fi = r.fi, base = r.base || c.base || '';
+        if (ru !== c.ru || type !== c.type || fi !== c.fi || base !== (c.base || '')) upd.push({ c, fi, ru, type, base }); else same++;
       });
       const noTr = fresh.filter(r => !r.ru).length;
       plan = fresh;
@@ -1126,8 +1159,8 @@ html.kb .save-row { padding-bottom: 10px; }
          dupIn ? `повторы в файле: ${dupIn}` : '',
          noTr ? `без перевода: ${noTr} (переведу)` : ''].filter(Boolean).join(' · ');
       pv.innerHTML = '';
-      const show = (mode === 'update' ? upd.map(u => row(u.fi, u.ru + (u.type !== u.c.type ? ' · ' + (u.type === 'phrase' ? 'фраза' : 'слово') : ''), u.ru !== u.c.ru ? u.c.ru : null)) : [])
-        .concat(fresh.map(r => row(r.fi, r.ru || 'перевод подтянется')));
+      const show = (mode === 'update' ? upd.map(u => row(u.fi, u.ru + (u.type !== u.c.type ? ' · ' + (u.type === 'phrase' ? 'фраза' : 'слово') : '') + (u.base !== (u.c.base || '') ? ' · ← ' + u.base : ''), u.ru !== u.c.ru ? u.c.ru : null)) : [])
+        .concat(fresh.map(r => row(r.fi + (r.base ? '  ← ' + r.base : ''), r.ru || 'перевод подтянется')));
       show.slice(0, 8).forEach(x => pv.append(x));
       if (show.length > 8) { const m = document.createElement('div'); m.className = 'item hint'; m.textContent = 'и ещё ' + (show.length - 8); pv.append(m); }
       pv.hidden = !show.length;
@@ -1161,7 +1194,7 @@ html.kb .save-row { padding-bottom: 10px; }
       }
       running = true; go.disabled = true; ta.disabled = true;
       const before = doUpd.map(u => Object.assign({}, u.c));
-      doUpd.forEach(u => putCard(Object.assign({}, u.c, { fi: u.fi, ru: u.ru, type: u.type }), true));   // progress stays
+      doUpd.forEach(u => putCard(Object.assign({}, u.c, { fi: u.fi, ru: u.ru, type: u.type, base: u.base }), true));   // progress stays
       let added = 0, failed = 0;
       for (let i = 0; i < plan.length; i++) {
         if (!document.body.contains(sh)) break;          // sheet closed mid-way
@@ -1170,7 +1203,7 @@ html.kb .save-row { padding-bottom: 10px; }
           st.textContent = `Перевожу ${i + 1} из ${plan.length}: ${r.fi}`;
           try { ru = (await translate(r.fi, 'fi', 'ru')).text; } catch { failed++; continue; }
         }
-        putCard(newCard(r.fi, ru, r.type), true); added++;
+        putCard(Object.assign(newCard(r.fi, ru, r.type), { base: r.base || '' }), true); added++;
       }
       persist(); running = false; close(); refreshAll(false);
       H.saved();
@@ -1213,17 +1246,34 @@ html.kb .save-row { padding-bottom: 10px; }
       <div class="seg" id="edit-type"><button type="button" data-t="word">Слово</button><button type="button" data-t="phrase">Фраза / предложение</button></div>
       <div class="field"><label for="edit-fi">По-фински</label><textarea id="edit-fi" class="big" rows="2"></textarea></div>
       <div class="field"><label for="edit-ru">Перевод</label><textarea id="edit-ru" rows="2"></textarea></div>
+      <div class="field" id="edit-base-field"><label for="edit-base"><span>Начальная форма</span><span class="lbl-note">если слово в другой форме</span></label><input id="edit-base" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="например, puhua"><div class="status" id="edit-base-st"></div></div>
+      <div class="field" id="edit-forms" hidden><label>Формы этого слова</label><div class="forms"></div></div>
       <div class="status" id="edit-stats"></div>
       <div class="row-btns"><button class="btn" type="submit">Сохранить</button><button class="btn ghost-btn" type="button" id="edit-cancel">Отмена</button></div>
       <div class="row-btns"><button class="btn danger" type="button" id="edit-reset">Сбросить прогресс</button><span style="flex:1"></span><button class="btn danger" type="button" id="edit-del">Удалить</button></div>
     </form>`;
     scrim.append(sh); document.body.append(scrim);
     let type = c.type;
-    const setT = t => { type = t; sh.querySelectorAll('#edit-type button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t))); };
+    const setT = t => { type = t; sh.querySelectorAll('#edit-type button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t))); sh.querySelector('#edit-base-field').hidden = t === 'phrase' && !c.base; };
     setT(type);
     sh.querySelectorAll('#edit-type button').forEach(b => b.onclick = () => setT(b.dataset.t));
     const efi = sh.querySelector('#edit-fi'), eru = sh.querySelector('#edit-ru');
     efi.value = c.fi; eru.value = c.ru; requestAnimationFrame(() => { autoGrow(efi); autoGrow(eru); });
+    const ebase = sh.querySelector('#edit-base'), ebst = sh.querySelector('#edit-base-st');
+    ebase.value = c.base || '';
+    const linkBase = () => {
+      const v = ebase.value.trim(), bc = v && S.cards.find(x => x.id !== c.id && normF(x.fi) === normF(v));
+      ebst.innerHTML = '';
+      if (!v) return;
+      if (bc) { const b = document.createElement('button'); b.type = 'button'; b.className = 'linkbtn'; b.style.textTransform = 'none'; b.style.letterSpacing = '0'; b.textContent = 'Открыть «' + bc.fi + '» — ' + bc.ru; b.onclick = () => { close(); openEdit(bc.id); }; ebst.append(b); }
+      else ebst.textContent = 'Карточки «' + v + '» пока нет';
+    };
+    ebase.oninput = linkBase; linkBase();
+    const forms = formsOf(c);
+    if (forms.length) {
+      const fw = sh.querySelector('#edit-forms'), box = fw.querySelector('.forms'); fw.hidden = false;
+      forms.forEach(f => { const b = document.createElement('button'); b.type = 'button'; b.textContent = f.fi; const sm = document.createElement('small'); sm.textContent = f.ru; b.append(sm); b.onclick = () => { close(); openEdit(f.id); }; box.append(b); });
+    }
     efi.oninput = () => autoGrow(efi); eru.oninput = () => autoGrow(eru);
     sh.querySelector('#edit-stats').textContent =
       (c.seen ? `Карточки: показано ${c.seen} ${plural(c.seen, ['раз','раза','раз'])}, помню ${c.right}, не помню ${c.wrong}.` : 'Карточки: ещё не показывалась.') + ' ' +
@@ -1234,7 +1284,7 @@ html.kb .save-row { padding-bottom: 10px; }
     sh.querySelector('#edit-cancel').onclick = close;
     sh.querySelector('#edit-form').onsubmit = e => {
       e.preventDefault(); const fi = efi.value.trim(), ru = eru.value.trim(); if (!fi || !ru) return;
-      putCard(Object.assign({}, c, { fi, ru, type })); close(); refreshAll(false); H.saved(); toast('Сохранено');
+      putCard(Object.assign({}, c, { fi, ru, type, base: ebase.value.trim() })); close(); refreshAll(false); H.saved(); toast('Сохранено');
     };
     sh.querySelector('#edit-reset').onclick = () => { putCard(Object.assign({}, c, { box: 0, seen: 0, right: 0, wrong: 0, qbox: 0, qseen: 0, qright: 0, qwrong: 0 })); close(); refreshAll(false); toast('Прогресс сброшен'); };
     const del = sh.querySelector('#edit-del');
@@ -1414,7 +1464,7 @@ html.kb .save-row { padding-bottom: 10px; }
   });
 
   let shownSig = '';
-  const sigOf = () => { const c = S.cards.find(x => x.id === S.currentId); return [S.cards.length, S.prefs.dir, S.prefs.filter, c ? c.id + c.fi + c.ru + c.type + c.box : ''].join('|'); };
+  const sigOf = () => { const c = S.cards.find(x => x.id === S.currentId); return [S.cards.length, S.prefs.dir, S.prefs.filter, c ? c.id + c.fi + c.ru + c.type + c.box + (c.base || '') : ''].join('|'); };
   function refreshAll(enter) {
     renderStats();
     // skip re-rendering the card when nothing visible changed (e.g. our own write echoing back) or while dragging

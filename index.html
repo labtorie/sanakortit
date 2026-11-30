@@ -137,6 +137,11 @@ main { flex: 1; min-height: 0; position: relative; }
 .seg { display: inline-flex; background: var(--surface-2); border-radius: 999px; padding: 3px; }
 .seg button { border: 0; background: transparent; padding: 6px 11px; border-radius: 999px; font-size: .8rem; font-weight: 500; color: var(--muted); }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+#sort-seg button { display: inline-flex; align-items: center; gap: 5px; }
+#sort-seg .sd { flex: none; opacity: .45; transition: transform .2s ease; }
+#sort-seg button[aria-pressed="true"] .sd { opacity: 1; color: var(--accent); }
+#sort-seg button[data-dir="desc"] .sd { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { #sort-seg .sd { transition: none; } }
 .controls .spacer { flex: 1; }
 
 .stage { flex: 1; min-height: 0; position: relative; display: flex; align-items: stretch; justify-content: center; perspective: 1200px; }
@@ -373,8 +378,8 @@ html.kb .save-row { padding-bottom: 10px; }
       </div>
       <div class="list-tools">
         <div class="seg" id="sort-seg" role="group" aria-label="Сортировка">
-          <button type="button" data-sort="added" aria-pressed="true">По добавлению</button>
-          <button type="button" data-sort="az" aria-pressed="false">По алфавиту</button>
+          <button type="button" data-sort="added" aria-pressed="true">По добавлению<svg class="sd" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10.5V1.5M2.5 5L6 1.5 9.5 5"/></svg></button>
+          <button type="button" data-sort="az" aria-pressed="false">По алфавиту<svg class="sd" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10.5V1.5M2.5 5L6 1.5 9.5 5"/></svg></button>
         </div>
         <div class="counts" id="list-counts"></div>
       </div>
@@ -980,7 +985,13 @@ html.kb .save-row { padding-bottom: 10px; }
   function renderList() {
     const q = $('#search').value.trim().toLowerCase();
     const sort = S.prefs.sort === 'added' ? 'added' : 'az';
-    document.querySelectorAll('#sort-seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sort === sort)));
+    const dirs = Object.assign({ added: 'asc', az: 'asc' }, S.prefs.sortDir), desc = dirs[sort] === 'desc';
+    const hint = { added: { asc: 'сначала старые', desc: 'сначала новые' }, az: { asc: 'от A до Ö', desc: 'от Ö до A' } };
+    document.querySelectorAll('#sort-seg button').forEach(b => {
+      const k = b.dataset.sort, on = k === sort;
+      b.setAttribute('aria-pressed', String(on)); b.dataset.dir = dirs[k];
+      b.setAttribute('aria-label', b.textContent.trim() + ', ' + hint[k][dirs[k]] + (on ? '. Нажми ещё раз, чтобы развернуть' : ''));
+    });
     const box = $('#list'); box.innerHTML = '';
     let items = S.cards.filter(c => !q || c.fi.toLowerCase().includes(q) || c.ru.toLowerCase().includes(q));  // array order = order added/imported
     const words = S.cards.filter(c => c.type !== 'phrase').length;
@@ -988,9 +999,9 @@ html.kb .save-row { padding-bottom: 10px; }
     if (!items.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = S.cards.length ? 'Ничего не найдено' : 'Список пуст. Добавь первое слово на вкладке «Добавить».'; box.append(p); return; }
     if (sort === 'added') {
       const l = document.createElement('div'); l.className = 'list';
-      items.forEach(c => l.append(listItem(c))); box.append(l); return;
+      (desc ? items.slice().reverse() : items).forEach(c => l.append(listItem(c))); box.append(l); return;
     }
-    items = items.slice().sort((a, b) => fiCollator.compare(a.fi, b.fi));
+    items = items.slice().sort((a, b) => (desc ? -1 : 1) * fiCollator.compare(a.fi, b.fi));
     const groups = [];
     items.forEach(c => { const L = letterOf(c.fi); const g = groups[groups.length - 1]; if (g && g.L === L) g.cards.push(c); else groups.push({ L, cards: [c] }); });
     groups.forEach(g => {
@@ -1003,8 +1014,12 @@ html.kb .save-row { padding-bottom: 10px; }
     });
   }
   document.querySelectorAll('#sort-seg button').forEach(b => b.addEventListener('click', () => {
-    if (S.prefs.sort === b.dataset.sort) return;
-    H.tick(); S.prefs.sort = b.dataset.sort; ls.set(LS_PREFS, S.prefs); renderList();
+    const k = b.dataset.sort;
+    if (S.prefs.sort === k) {   // second tap on the active mode flips the direction
+      const d = Object.assign({ added: 'asc', az: 'asc' }, S.prefs.sortDir);
+      d[k] = d[k] === 'desc' ? 'asc' : 'desc'; S.prefs.sortDir = d;
+    } else S.prefs.sort = k;
+    H.tick(); ls.set(LS_PREFS, S.prefs); renderList(); $('#view-list').scrollTop = 0;
   }));
   // sticky letter headers sit right under the sticky search block
   try { new ResizeObserver(() => $('#view-list').style.setProperty('--list-head', $('.list-head').getBoundingClientRect().height + 'px')).observe($('.list-head')); } catch {}
